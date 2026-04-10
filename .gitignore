@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+outputs/figures/
+outputs/tables/
+# Never commit the workbook — it may contain non-public fund data
+*.xlsx
+*.xlsm
+.DS_Store
