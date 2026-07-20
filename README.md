@@ -58,14 +58,37 @@ run_optimizer.py command-line pipeline
 
 ## Real-data upgrade assessment
 
-**Status: feasible now, with an authorized workbook; a direct WRDS adapter is not yet implemented.**
+**Status: authorized-workbook path works and the WRDS covariance adapter is ready; live results are pending login.**
 
 - The existing `--workbook` path already accepts real holdings, benchmark weights, factor betas, factor returns, analyst signals, and optimizer settings in the expected 360HF workbook layout.
-- A future WRDS path should source point-in-time security returns from CRSP, fundamentals from Compustat, and stable security identifiers through the CRSP/Compustat link. Total returns must include distributions and delisting returns where relevant.
+- `src/hf360/data/wrds.py` now sources bounded CRSP `RET` plus `DLRET` histories and replaces the covered covariance submatrix while preserving the FF6 fallback for Cash or unresolved securities.
 - Licensed news can be converted into Black-Litterman views only under a frozen, lagged signal specification. Options data is not required for the core optimizer, although it could support a separate implied-risk or tail-risk overlay.
 - Real evaluation also requires dated benchmark constituents, sector classifications, realistic turnover costs, an untouched holdout period, and reconciliation against the fund's official performance and attribution definitions.
 
 No WRDS credentials, licensed rows, proprietary holdings, or raw news/options records should be committed. Store only code, sanitized schemas, aggregate diagnostics, and reproducible non-restricted result summaries.
+
+### Credentialed setup
+
+Prepare and inspect the plan without connecting:
+
+```bash
+pip install -r requirements-live.txt
+python scripts/check_wrds_access.py
+```
+
+At the PC, run the metadata-only login check first:
+
+```bash
+python scripts/check_wrds_access.py --live --dataset legacy
+```
+
+After the table profile is confirmed, the authorized workbook can use CRSP covariance inputs:
+
+```bash
+python run_optimizer.py --workbook path/to/authorized.xlsx --wrds-returns --wrds-start 2010-01-01 --wrds-end 2024-12-31
+```
+
+This does not create a historical performance backtest. It replaces a risk input in the existing optimizer and must be evaluated separately with dated holdings, benchmark constituents, and realized returns.
 
 ## Limitations
 

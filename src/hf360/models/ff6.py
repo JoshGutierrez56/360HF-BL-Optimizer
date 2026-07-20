@@ -118,6 +118,22 @@ class FF6Model:
         Σ = B Λ Bᵀ + D
         """
         Sigma = self.B @ self.Lambda @ self.B.T + np.diag(self.idio_var)
+        sigma_frame = pd.DataFrame(Sigma, index=self.tickers, columns=self.tickers)
+
+        # A credentialed CRSP run may provide an empirical covariance matrix.
+        # Preserve the factor-model estimate for assets not covered by CRSP
+        # (most commonly Cash or an unresolved historical ticker).
+        if not self.data.asset_cov.empty:
+            empirical = self.data.asset_cov.copy()
+            common = [ticker for ticker in self.tickers if ticker in empirical.index]
+            if len(common) >= 2:
+                block = empirical.loc[common, common].astype(float)
+                if not np.isfinite(block.values).all():
+                    raise ValueError("empirical covariance contains non-finite values")
+                sigma_frame.loc[common, common] = block
+                logger.info("Applied credentialed covariance to %d/%d assets", len(common), self.n)
+
+        Sigma = sigma_frame.values
 
         # Ensure positive semi-definite (numerical stability)
         min_eig = np.linalg.eigvalsh(Sigma).min()

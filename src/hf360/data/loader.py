@@ -54,6 +54,10 @@ class PortfolioData:
 
     # ── Brinson validation data ──────────────────────────────────────
     brinson_sectors: pd.DataFrame = field(default_factory=pd.DataFrame)
+    # Optional annualized asset covariance estimated from credentialed market
+    # data.  When present, FF6Model replaces only the covered submatrix and
+    # keeps the factor-model fallback for Cash or unresolved identifiers.
+    asset_cov: pd.DataFrame = field(default_factory=pd.DataFrame)
 
 
 def load_workbook(path: str) -> PortfolioData:

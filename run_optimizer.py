@@ -96,6 +96,8 @@ def main(args: argparse.Namespace) -> None:
     logger.info("=" * 64)
 
     # ── 1. Load workbook ───────────────────────────────────────────────
+    if args.synthetic and args.wrds_returns:
+        raise SystemExit("Choose either --synthetic or --wrds-returns")
     if args.synthetic:
         logger.warning("SYNTHETIC mode — using deterministic illustrative inputs")
         data = synthetic_portfolio_data(seed=args.seed)
@@ -103,6 +105,20 @@ def main(args: argparse.Namespace) -> None:
         if not args.workbook:
             raise SystemExit("Provide --workbook PATH or use --synthetic")
         data = load_workbook(args.workbook)
+        if args.wrds_returns:
+            from hf360.data.wrds import WRDSMarketRequest, fetch_daily_returns, annualized_covariance
+            market_tickers = [
+                str(ticker).upper() for ticker in data.positions["ticker"]
+                if str(ticker).upper() != "CASH"
+            ]
+            request = WRDSMarketRequest.create(
+                market_tickers,
+                args.wrds_start,
+                args.wrds_end,
+                args.wrds_dataset,
+            )
+            daily = fetch_daily_returns(request)
+            data.asset_cov = annualized_covariance(daily, market_tickers)
     aum  = args.aum
     logger.info("AUM: $%.0f | Positions: %d | FF6 months: %d",
                 aum, len(data.positions), len(data.factor_returns))
@@ -257,8 +273,14 @@ if __name__ == "__main__":
                    help="Run the complete pipeline with deterministic illustrative inputs")
     p.add_argument("--seed", type=int, default=42,
                    help="Random seed used by --synthetic (default: 42)")
+    p.add_argument("--wrds-returns", action="store_true",
+                   help="Use bounded CRSP total returns for the covariance submatrix")
+    p.add_argument("--wrds-start", default="2010-01-01")
+    p.add_argument("--wrds-end", default="2024-12-31")
+    p.add_argument("--wrds-dataset", choices=["legacy", "annual", "quarterly"],
+                   default="legacy")
     p.add_argument("--aum", type=float, default=2_040_446,
                    help="Fund AUM in dollars (default: $2,040,446)")
     p.add_argument("--risk-aversion", type=float, default=1.0,
-                   help="Risk aversion λ for mean-variance objective (default: 1.0)")
+                   help="Risk aversion for mean-variance objective (default: 1.0)")
     main(p.parse_args())
