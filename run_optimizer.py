@@ -69,9 +69,18 @@ SECTOR_MAP = {
 }
 
 
+def _configure_console() -> None:
+    """Use UTF-8 for report glyphs when supported by the host streams."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(encoding="utf-8", errors="replace")
+
+
 def main(args: argparse.Namespace) -> None:
+    _configure_console()
     sys.path.insert(0, "src")
-    from hf360.data.loader         import load_workbook
+    from hf360.data.loader         import load_workbook, synthetic_portfolio_data
     from hf360.models.ff6          import FF6Model
     from hf360.models.black_litterman import BlackLitterman
     from hf360.models.optimizer    import BLOptimizer
@@ -87,7 +96,13 @@ def main(args: argparse.Namespace) -> None:
     logger.info("=" * 64)
 
     # ── 1. Load workbook ───────────────────────────────────────────────
-    data = load_workbook(args.workbook)
+    if args.synthetic:
+        logger.warning("SYNTHETIC mode — using deterministic illustrative inputs")
+        data = synthetic_portfolio_data(seed=args.seed)
+    else:
+        if not args.workbook:
+            raise SystemExit("Provide --workbook PATH or use --synthetic")
+        data = load_workbook(args.workbook)
     aum  = args.aum
     logger.info("AUM: $%.0f | Positions: %d | FF6 months: %d",
                 aum, len(data.positions), len(data.factor_returns))
@@ -164,12 +179,12 @@ def main(args: argparse.Namespace) -> None:
         bench_sector_rets = bsr.set_index("Sector")["Bench Sector Ret"]
 
     # Realised active return from workbook GK summary (-2.28% annualised)
-    realised_active = -0.022847
+    realised_active = opt_result.active_return if args.synthetic else -0.022847
 
     attributor = BrinsonAttributor(
         portfolio_weights=opt_result.optimal_weights,
         benchmark_weights=bench_w,
-        portfolio_returns=None,       # use prospective allocation
+        portfolio_returns=bl_result.posterior if args.synthetic else None,
         benchmark_return=data.benchmark_return,
         sector_map=sector_s,
         factor_betas=data.factor_betas,
@@ -236,8 +251,12 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(
         description="360HF Black-Litterman FF6 Optimizer + Brinson Attribution"
     )
-    p.add_argument("--workbook", required=True,
+    p.add_argument("--workbook",
                    help="Path to 360HF_Evaluation_Dashboard_Apr2026.xlsx")
+    p.add_argument("--synthetic", action="store_true",
+                   help="Run the complete pipeline with deterministic illustrative inputs")
+    p.add_argument("--seed", type=int, default=42,
+                   help="Random seed used by --synthetic (default: 42)")
     p.add_argument("--aum", type=float, default=2_040_446,
                    help="Fund AUM in dollars (default: $2,040,446)")
     p.add_argument("--risk-aversion", type=float, default=1.0,
