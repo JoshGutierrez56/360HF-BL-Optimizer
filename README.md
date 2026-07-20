@@ -1,237 +1,98 @@
 # 360HF Black-Litterman FF6 Optimizer
-### 360 Huntington Fund · Northeastern University
 
-[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue)](https://www.python.org/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green)](LICENSE)
+A portfolio-research pipeline that combines an FF6 factor covariance model, Black-Litterman analyst views, constrained optimization, Brinson-Fachler sector attribution, and factor attribution.
 
----
+The repository now works immediately after cloning. The private 360 Huntington Fund workbook remains optional; a deterministic synthetic mode exercises the complete pipeline without proprietary data.
 
-## What This Is
+## Verified result
 
-A Python implementation of the Black-Litterman portfolio optimizer for the
-[360 Huntington Fund](https://360hf.org) — Northeastern University's
-student-managed equity fund benchmarked against the Russell 3000.
+`python run_optimizer.py --synthetic` completed on the committed seed-42 illustrative dataset with:
 
-This replaces the Excel Solver (GRG Nonlinear) in the 360HF dashboard with:
+- 16 assets and 12 Black-Litterman views
+- 9.40% ex-ante expected return
+- 0.90% ex-ante active return
+- 1.37% tracking error
+- 0.653 information ratio
+- 0.977 portfolio beta
+- 21.0% one-way turnover
+- successful SLSQP solve
 
-| Before (Excel) | After (Python) |
-|----------------|----------------|
-| Grinold-Kahn alpha fed directly into Solver | **BL prior = FF6 equilibrium** (principled anchor) |
-| All GK signals treated equally | **BL Ω matrix** weights views by analyst conviction |
-| FF5 factor model | **FF6 (FF5 + Momentum)** throughout |
-| Sector-only Brinson | **Sector + FF6 factor attribution** |
-| Excel Solver (GRG Nonlinear) | **CVXPY** (CLARABEL solver, identical constraints) |
+These are **deterministic synthetic demonstration results**, not live fund performance and not a historical backtest. The complete tables and figures are committed under [`results/`](results/README.md).
 
----
-
-## Black-Litterman Framework
-
-### Step 1 — FF6 Equilibrium Prior
-
-```
-Π_i = RF + β_MKT × λ_MKT + β_SMB × λ_SMB + β_HML × λ_HML
-         + β_RMW × λ_RMW + β_CMA × λ_CMA + β_MOM × λ_MOM
-```
-
-Factor premia sourced from the workbook (Forecast column):
-
-| Factor | Premium |
-|--------|---------|
-| Mkt-RF | 5.00%   |
-| SMB    | 0.25%   |
-| HML    | 2.50%   |
-| RMW    | 3.50%   |
-| CMA    | 0.58%   |
-| MOM    | 4.00%   |
-
-### Step 2 — Analyst Views (GK Signals → P, Q, Ω)
-
-For each ticker with a GK signal from the workbook:
-
-```
-Q_i = Π_i + α_GK_i           (view return = FF6 prior + GK alpha)
-α_GK = IC × σ_idio × z_Composite
-z_Composite = 0.6 × z(Upside%) + 0.4 × z(Total Score)
-```
-
-View uncertainty modulated by conviction:
-
-| Signal     | Ω scale | Interpretation |
-|------------|---------|---------------|
-| Strong Buy | 0.50    | High confidence — tight uncertainty |
-| Buy        | 0.75    | Moderate confidence |
-| Hold       | 1.50    | Low conviction |
-| Sell/Exit  | 0.50    | High conviction short signal |
-| Review     | —       | No view generated |
-
-### Step 3 — Posterior
-
-```
-M       = (τΣ)⁻¹ + Pᵀ Ω⁻¹ P
-E[R]_BL = M⁻¹ × [(τΣ)⁻¹ Π + Pᵀ Ω⁻¹ Q]
-Σ_BL    = Σ + M⁻¹
-```
-
-τ = 0.20 (sourced directly from 360HF Optimizer sheet)
-
-### Step 4 — CVXPY Optimization
-
-```
-max  μ_BLᵀ w − λ/2 × wᵀ Σ_BL w
-s.t.
-    Σ w_i = 1                     (fully invested)
-    0 ≤ w_i ≤ 8%                  (max position size)
-    0.90 ≤ Σ w_i β_i ≤ 1.10      (beta constraint)
-    TE(w, w_bench) ≤ 8%           (tracking error)
-    Turnover ≤ 25%                (one-way)
-```
-
-Same constraints as the Excel Solver setup.
-
----
-
-## Brinson Attribution
-
-### Sector Level (Brinson-Fachler)
-
-```
-Allocation_s = (w_p,s − w_b,s) × (r_b,s − r_b)
-Selection_s  = w_b,s × (r_p,s − r_b,s)
-Total_s      = Allocation + Selection
-```
-
-### Factor Level (FF6 Decomposition)
-
-```
-Factor Contribution_k = Δβ_k × λ_k
-where Δβ_k = Σ_i (w_p,i − w_b,i) × β_{i,k}
-
-Specific Return = Active Return − Σ_k Factor Contribution_k
-```
-
-**Live result on 360HF (April 2026):**
-- MOM factor: −0.086 pp (portfolio is short momentum vs benchmark)
-- CMA factor: −0.025 pp (aggressive investment tilt)
-- Specific/stock selection: −2.18% (dominant driver of underperformance)
-
----
-
-## Repository Structure
-
-```
-360hf-bl-optimizer/
-│
-├── run_optimizer.py               ← CLI entry point
-│
-├── src/hf360/
-│   ├── data/
-│   │   └── loader.py              ← Reads 360HF workbook (6 sheets)
-│   ├── models/
-│   │   ├── ff6.py                 ← FF6 covariance (Σ = BΛBᵀ + D)
-│   │   ├── black_litterman.py     ← BL prior → views → posterior
-│   │   └── optimizer.py           ← CVXPY mean-variance optimizer
-│   ├── attribution/
-│   │   └── brinson.py             ← Sector BF + FF6 factor attribution
-│   └── reports/
-│       └── charts.py              ← 8 publication-quality figures
-│
-├── tests/
-│   ├── test_black_litterman.py    ← 7 BL math tests (no workbook needed)
-│   ├── test_brinson.py            ← 7 attribution tests
-│   └── test_ff6.py                ← 6 covariance / E[R] tests
-│
-└── outputs/
-    ├── figures/
-    │   ├── fig1_bl_prior_posterior.png   ← Prior vs posterior vs analyst views
-    │   ├── fig2_posterior_shift.png      ← Which tickers BL views moved most
-    │   ├── fig3_weight_comparison.png    ← Optimal vs current scatter + delta
-    │   ├── fig4_trade_list.png           ← Top 20 trades in $ and pp
-    │   ├── fig5_brinson_sector.png       ← Allocation vs selection by sector
-    │   ├── fig6_factor_attribution.png   ← FF6 factor waterfall
-    │   ├── fig7_risk_decomposition.png   ← Factor vs idiosyncratic risk pie
-    │   └── fig8_efficient_frontier.png   ← BL mean-variance frontier
-    └── tables/
-        ├── optimal_weights.csv
-        ├── trade_list.csv
-        ├── bl_returns.csv           ← prior, posterior, shift by ticker
-        ├── brinson_sector.csv
-        ├── factor_attribution.csv
-        └── summary.csv
-```
-
----
-
-## Setup & Usage
+## Run it
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/360hf-bl-optimizer.git
-cd 360hf-bl-optimizer
+python -m venv .venv
+# Windows: .venv\Scripts\activate
+# macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
-
-# Run against your workbook
-python run_optimizer.py \
-    --workbook /path/to/360HF_Evaluation_Dashboard_Apr2026.xlsx \
-    --aum 2040446
-
-# Custom risk aversion
-python run_optimizer.py --workbook ... --risk-aversion 2.0
+pip install -e .
+python -m pytest -q
+python run_optimizer.py --synthetic
 ```
 
----
-
-## Test Suite (20 tests, no workbook required)
+To use an authorized workbook:
 
 ```bash
-pytest tests/ -v
+python run_optimizer.py --workbook path/to/360HF_Evaluation_Dashboard_Apr2026.xlsx
 ```
 
-Tests cover:
-- BL posterior is PSD ✓
-- Review tickers excluded from views ✓
-- Brinson allocation + selection = total ✓  
-- Zero active weight → zero allocation effect ✓
-- FF6 covariance is symmetric and PSD ✓
-- Factor attribution totals match active return ✓
+The workbook is not included because it may contain proprietary fund information.
 
----
+## Model
 
-## Requirements
+1. Estimate annualized asset covariance as `B Λ Bᵀ + D` from FF6 exposures.
+2. Form an FF6 expected-return prior.
+3. Translate analyst signals into absolute Black-Litterman views with conviction-scaled uncertainty.
+4. Optimize a long-only portfolio subject to an 8% position cap, beta bounds, tracking-error cap, and turnover cap.
+5. Produce sector and factor attribution plus eight report figures.
 
-```
-numpy>=1.24
-pandas>=2.0
-scipy>=1.10
-cvxpy>=1.4          # primary solver (CLARABEL backend)
-matplotlib>=3.7
-openpyxl>=3.1       # workbook reading
-pytest>=7.4         # test suite
+## Repository layout
+
+```text
+src/hf360/       model, optimizer, attribution, and chart code
+tests/           20 mathematical unit tests
+results/         committed deterministic result bundle
+run_optimizer.py command-line pipeline
 ```
 
----
+## Real-data upgrade assessment
 
-## Data Sources
+**Status: authorized-workbook path works and the WRDS covariance adapter is ready; live results are pending login.**
 
-All data read directly from the 360HF Excel workbook:
+- The existing `--workbook` path already accepts real holdings, benchmark weights, factor betas, factor returns, analyst signals, and optimizer settings in the expected 360HF workbook layout.
+- `src/hf360/data/wrds.py` now sources bounded CRSP `RET` plus `DLRET` histories and replaces the covered covariance submatrix while preserving the FF6 fallback for Cash or unresolved securities.
+- Licensed news can be converted into Black-Litterman views only under a frozen, lagged signal specification. Options data is not required for the core optimizer, although it could support a separate implied-risk or tail-risk overlay.
+- Real evaluation also requires dated benchmark constituents, sector classifications, realistic turnover costs, an untouched holdout period, and reconciliation against the fund's official performance and attribution definitions.
 
-| Sheet | Data Extracted |
-|-------|---------------|
-| `GK Integration Summary` | Positions, weights, GK signals, scores |
-| `Factor Betas` | FF6 β per ticker, factor premia |
-| `FF5 Factors` | 74 months of FF6 returns (2020–2026) |
-| `Optimizer` | τ, IC, constraints, benchmark stats |
-| `Brinson Attribution` | Sector benchmark returns for validation |
+No WRDS credentials, licensed rows, proprietary holdings, or raw news/options records should be committed. Store only code, sanitized schemas, aggregate diagnostics, and reproducible non-restricted result summaries.
 
-Factor return data sourced from Kenneth R. French Data Library.
+### Credentialed setup
 
----
+Prepare and inspect the plan without connecting:
 
-## References
+```bash
+pip install -r requirements-live.txt
+python scripts/check_wrds_access.py
+```
 
-| Reference | Applied In |
-|-----------|-----------|
-| He & Litterman (1999) — *The Intuition Behind BL Model Portfolios* | Core BL framework |
-| Idzorek (2005) — *A Step-by-Step Guide to the BL Model* | View construction |
-| Fama & French (1993, 2015) — FF3 / FF5 | Factor model |
-| Carhart (1997) — Momentum factor | MOM extension to FF6 |
-| Brinson & Fachler (1985) — *Measuring Non-US Equity Performance* | Sector attribution |
-| Grinold & Kahn (1999) — *Active Portfolio Management* | IC, GK alpha, MCAR |
+At the PC, run the metadata-only login check first:
+
+```bash
+python scripts/check_wrds_access.py --live --dataset legacy
+```
+
+After the table profile is confirmed, the authorized workbook can use CRSP covariance inputs:
+
+```bash
+python run_optimizer.py --workbook path/to/authorized.xlsx --wrds-returns --wrds-start 2010-01-01 --wrds-end 2024-12-31
+```
+
+This does not create a historical performance backtest. It replaces a risk input in the existing optimizer and must be evaluated separately with dated holdings, benchmark constituents, and realized returns.
+
+## Limitations
+
+- Synthetic inputs are designed for reproducibility and software validation, not alpha validation.
+- Ex-ante metrics depend on factor premia and analyst-view assumptions.
+- Attribution from a private workbook should be reviewed against the workbook’s definitions before investment use.
+- This is research software, not investment advice.

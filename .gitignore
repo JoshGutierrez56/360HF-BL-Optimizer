@@ -2,6 +2,7 @@ __pycache__/
 *.py[cod]
 *.egg-info/
 .venv/
+data/private/
 outputs/figures/
 outputs/tables/
 # Never commit the workbook — it may contain non-public fund data
