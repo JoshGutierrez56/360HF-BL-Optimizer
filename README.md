@@ -56,6 +56,17 @@ results/         committed deterministic result bundle
 run_optimizer.py command-line pipeline
 ```
 
+## Real-data upgrade assessment
+
+**Status: feasible now, with an authorized workbook; a direct WRDS adapter is not yet implemented.**
+
+- The existing `--workbook` path already accepts real holdings, benchmark weights, factor betas, factor returns, analyst signals, and optimizer settings in the expected 360HF workbook layout.
+- A future WRDS path should source point-in-time security returns from CRSP, fundamentals from Compustat, and stable security identifiers through the CRSP/Compustat link. Total returns must include distributions and delisting returns where relevant.
+- Licensed news can be converted into Black-Litterman views only under a frozen, lagged signal specification. Options data is not required for the core optimizer, although it could support a separate implied-risk or tail-risk overlay.
+- Real evaluation also requires dated benchmark constituents, sector classifications, realistic turnover costs, an untouched holdout period, and reconciliation against the fund's official performance and attribution definitions.
+
+No WRDS credentials, licensed rows, proprietary holdings, or raw news/options records should be committed. Store only code, sanitized schemas, aggregate diagnostics, and reproducible non-restricted result summaries.
+
 ## Limitations
 
 - Synthetic inputs are designed for reproducibility and software validation, not alpha validation.
